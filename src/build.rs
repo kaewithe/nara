@@ -56,6 +56,8 @@ impl<'a> Builder<'a> {
             &args,
         )?;
 
+        command.env("FAKEROOTDONTTRYCHOWN", "1");
+
         if let Some(jobs) = self.config.build.jobs {
             command.env("MAKEFLAGS", format!("-j{jobs}"));
             command.env("NINJAFLAGS", format!("-j{jobs}"));
