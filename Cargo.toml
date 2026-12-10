@@ -1,0 +1,40 @@
+[package]
+name = "nara"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "A modern, safe, and comfortable AUR helper for Arch Linux"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/kae/nara"
+keywords = ["archlinux", "aur", "pacman", "package-manager"]
+categories = ["command-line-utilities", "os::linux-apis"]
+
+[[bin]]
+name = "nara"
+path = "src/main.rs"
+
+[dependencies]
+alpm = "5"
+anyhow = "1"
+clap = { version = "4", features = ["derive", "env", "wrap_help"] }
+console = "0.15"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+rustix = { version = "1", features = ["process"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+similar = "2"
+toml = "0.8"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+which = "7"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"
+#[allow] groups tuned in source where needed
