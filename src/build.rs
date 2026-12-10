@@ -48,6 +48,17 @@ impl<'a> Builder<'a> {
         }
         args.extend(self.config.build.makepkg_flags.iter().cloned());
 
+        // Keep makepkg's working, source, and output directories outside the
+        // git checkout. Otherwise downloaded sources and built archives show up
+        // as untracked files and are wiped by the next `git clean -fdx`.
+        let builddir = self.paths.build_dir.join("work").join(&tree.pkgbase);
+        let pkgdest = self.paths.build_dir.join("packages").join(&tree.pkgbase);
+        let srcdest = self.paths.build_dir.join("sources");
+        reset_dir(&builddir)?;
+        reset_dir(&pkgdest)?;
+        fs::create_dir_all(&srcdest)
+            .with_context(|| format!("failed to create {}", srcdest.display()))?;
+
         let mut command = isolation::build_command(
             self.config,
             isolation,
@@ -56,6 +67,16 @@ impl<'a> Builder<'a> {
             &args,
         )?;
 
+        let sandbox = |path: &Path| sandbox_path(isolation, &self.paths.build_dir, path);
+        command.env("BUILDDIR", sandbox(&builddir));
+        command.env("PKGDEST", sandbox(&pkgdest));
+        command.env("SRCDEST", sandbox(&srcdest));
+
+        // fakeroot normally tries the real chown first and only fakes it when
+        // the syscall fails with EPERM. Inside an unprivileged bubblewrap user
+        // namespace UID 0 is not mapped, so chown(0:0) fails with EINVAL
+        // instead and commands such as `bsdtar -xf` abort. This tells fakeroot
+        // to skip the real syscall and record the fake ownership directly.
         command.env("FAKEROOTDONTTRYCHOWN", "1");
 
         if let Some(jobs) = self.config.build.jobs {
@@ -83,7 +104,7 @@ impl<'a> Builder<'a> {
             );
         }
 
-        let packages = collect_packages(&tree.dir)?;
+        let packages = collect_packages(&pkgdest)?;
         if packages.is_empty() {
             bail!(
                 "build of {} succeeded but produced no package archives",
@@ -98,7 +119,26 @@ impl<'a> Builder<'a> {
     }
 }
 
-/// Find package archives in a makepkg working directory.
+fn reset_dir(dir: &Path) -> Result<()> {
+    if dir.exists() {
+        fs::remove_dir_all(dir).with_context(|| format!("failed to clear {}", dir.display()))?;
+    }
+    fs::create_dir_all(dir).with_context(|| format!("failed to create {}", dir.display()))?;
+    Ok(())
+}
+
+/// Translate a host path under the build cache to the path used inside the
+/// bubblewrap sandbox.
+fn sandbox_path(isolation: Isolation, cache_dir: &Path, path: &Path) -> String {
+    if isolation == Isolation::Bwrap {
+        if let Ok(relative) = path.strip_prefix(cache_dir) {
+            return format!("/tmp/cache/{}", relative.display());
+        }
+    }
+    path.to_string_lossy().into_owned()
+}
+
+/// Find package archives in a makepkg output directory.
 pub fn collect_packages(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut packages = Vec::new();
     for entry in fs::read_dir(dir).with_context(|| format!("failed to read {}", dir.display()))? {
@@ -117,6 +157,7 @@ pub fn collect_packages(dir: &Path) -> Result<Vec<PathBuf>> {
         }
     }
     packages.sort();
+    packages.dedup();
     Ok(packages)
 }
 
@@ -146,5 +187,19 @@ mod tests {
             .unwrap()
             .to_string_lossy()
             .ends_with(".pkg.tar.zst"));
+    }
+
+    #[test]
+    fn maps_cache_paths_into_sandbox() {
+        let cache = Path::new("/home/me/.cache/nara/build");
+        let path = cache.join("packages/foo");
+        assert_eq!(
+            sandbox_path(Isolation::Bwrap, cache, &path),
+            "/tmp/cache/packages/foo"
+        );
+        assert_eq!(
+            sandbox_path(Isolation::None, cache, &path),
+            "/home/me/.cache/nara/build/packages/foo"
+        );
     }
 }

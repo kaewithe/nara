@@ -152,6 +152,11 @@ Directories follow the XDG base directory specification:
 - state: `$XDG_STATE_HOME/nara/` (trust database, PKGBUILD snapshots, logs)
 - build cache: `$XDG_CACHE_HOME/nara/build/`
 
+The build cache keeps checkouts, downloaded sources, makepkg work directories,
+and built packages in separate subdirectories. Sources are reused between
+retries, so a failed install does not download them again. Remove everything
+with `nara clean --build`.
+
 Set `NARA_CONFIG` to use a different configuration file. Paths can be overridden
 with `general.build_dir` and `general.state_dir`.
 
